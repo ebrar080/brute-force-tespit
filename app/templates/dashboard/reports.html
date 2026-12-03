@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Analiz ve Raporlar - AuthShield AI{% endblock %}
+{% block body %}
+<div class="app-shell">{% include '_sidebar.html' %}<main class="main-content">
+<header class="topbar"><button class="menu-button" id="menuButton" aria-label="Menüyü aç">☰</button><div><div class="eyebrow">GÜVENLİK ANALİZİ</div><h1>Analiz ve Raporlar</h1></div><div class="profile"><div class="profile-text"><strong>{{ current_user.full_name }}</strong><small>Şirket yöneticisi</small></div>{% include '_logout.html' %}</div></header>
+<section class="page-body"><article class="card"><form method="get" class="report-filter"><label>Başlangıç <input type="date" name="from" value="{{ start.isoformat() }}"></label><label>Bitiş <input type="date" name="to" value="{{ end.isoformat() }}"></label><button class="btn-primary">Raporu göster</button><a class="btn-secondary" href="{{ url_for('dashboard.export_report', **{'from': start.isoformat(), 'to': end.isoformat()}) }}">CSV indir</a></form></article>
+<div class="stats-grid"><article class="card"><span>Toplam giriş</span><strong>{{ total }}</strong></article><article class="card"><span>Başarılı</span><strong>{{ successful }}</strong></article><article class="card"><span>Başarısız</span><strong>{{ failed }}</strong></article><article class="card"><span>Kaynak IP</span><strong>{{ unique_ips }}</strong></article></div>
+<div class="report-columns"><article class="card"><h2>En çok başarısız giriş yapılan IP'ler</h2><div class="table-wrap"><table><thead><tr><th>IP adresi</th><th>Başarısız giriş</th></tr></thead><tbody>{% for ip, count in top_ips %}<tr><td>{{ ip }}</td><td>{{ count }}</td></tr>{% else %}<tr><td colspan="2">Bu aralıkta veri yok.</td></tr>{% endfor %}</tbody></table></div></article>
+<article class="card"><h2>En çok hedef alınan kullanıcılar</h2><div class="table-wrap"><table><thead><tr><th>Kullanıcı</th><th>Başarısız giriş</th></tr></thead><tbody>{% for username, count in top_users %}<tr><td>{{ username }}</td><td>{{ count }}</td></tr>{% else %}<tr><td colspan="2">Bu aralıkta veri yok.</td></tr>{% endfor %}</tbody></table></div></article></div>
+<p class="muted">Raporlar yalnızca oturum açmış şirketin olaylarını içerir. CSV dışa aktarımı 50.000 olayla sınırlandırılmıştır.</p></section></main></div>
+{% endblock %}

@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}Yapay Zekâ Analizi - AuthShield AI{% endblock %}
+{% block body %}
+<div class="app-shell">{% include '_sidebar.html' %}<main class="main-content"><header class="topbar"><button class="menu-button" id="menuButton" aria-label="Menüyü aç">☰</button><div><div class="eyebrow">MODEL DURUMU</div><h1>Yapay Zekâ Analizi</h1></div><div class="profile"><strong>{{ current_user.full_name }}</strong>{% include '_logout.html' %}</div></header>
+<section class="page-body">
+  <article class="card settings-section">
+    <div class="card-heading"><div><span>RANDOM FOREST</span><h2>{{ 'Model yüklendi' if model_available else 'Eğitilmiş model bulunamadı' }}</h2></div><span class="badge {{ 'success' if model_available else 'badge-warning' }}">{{ 'Hazır' if model_available else 'İsteğe bağlı' }}</span></div>
+    <p>Model, giriş olaylarından çıkarılan özelliklerle normal veya brute-force davranışı tahmin eder. Bu tahmin kural tabanlı tespitten ayrı tutulur.</p>
+    <h3>Model girdileri</h3><ul class="feature-list">{% for feature in features %}<li>{{ feature_labels.get(feature, feature) }}</li>{% endfor %}</ul>
+    {% if model_available and model_metadata %}
+      <p class="muted">Eğitim kaynağı: {{ 'etiketli sentetik normal ve brute-force örnekleri' if model_metadata.training_source == 'synthetic_labeled' else model_metadata.training_source }}. {% if model_metadata.training_samples %}Eğitimde {{ model_metadata.training_samples }} satır; ayrılan test bölümünde {{ model_metadata.held_out_samples }} satır kullanıldı.{% else %}Bu model dosyasında eğitim satırı sayısı kaydedilmemiş.{% endif %} Canlı giriş kayıtları eğitim verisine eklenmez.</p>
+    {% endif %}
+  </article>
+
+  <article class="card settings-section xai-section">
+    <div class="card-heading"><div><span>GENEL MODEL AÇIKLAMASI</span><h2>SHAP ile özellik etkileri</h2></div></div>
+    <p>Bu görünüm, özelliklerin farklı örneklerde brute-force olasılığını ortalama ne kadar etkilediğini gösterir. Değer büyüdükçe model bu özelliğe daha çok dayanmıştır; tek başına saldırı yönünü belirtmez.</p>
+    {% if global_explanation.available %}
+      <p class="muted">Ayrı sentetik referans kümesi: {{ global_explanation.sample_count }} örnek. Bu küme model eğitiminden, testinden ve gerçek müşteri olaylarından ayrıdır.</p>
+      <div class="xai-bars" role="list" aria-label="Genel SHAP özellik etkileri">
+      {% for item in global_explanation.features %}
+        <div class="xai-row" role="listitem"><div class="xai-label">{{ item.label }}</div><div class="xai-track"><span class="xai-fill global" style="width: {{ item.bar_width }}%"></span></div><strong class="xai-value">{{ '%.4f'|format(item.mean_abs_shap) }}</strong></div>
+      {% endfor %}
+      </div>
+      <p class="muted">Çubuk: ortalama mutlak SHAP katkısı. Sayı olasılık ölçeğindedir; risk puanı değildir.</p>
+    {% else %}<p class="xai-message" role="status">{{ global_explanation.message }}</p>{% endif %}
+  </article>
+
+  <div class="xai-columns">
+    <article class="card settings-section xai-section">
+      <div class="card-heading"><div><span>TEK TAHMİNİN AÇIKLAMASI</span><h2>Kuruluşunuzdaki son giriş olayı</h2></div></div>
+      {% if latest_prediction %}
+        {% if latest_prediction.error %}<p class="xai-message" role="status">{{ latest_prediction.error }}</p>
+        {% else %}
+          <p class="muted">Olay zamanı: {{ latest_prediction.timestamp }}. Tahmin, bu olayın özellikleriyle yeniden hesaplandı.</p>
+          <div class="xai-prediction"><strong>{{ 'Brute force şüphesi' if latest_prediction.class == 'brute_force' else 'Normal davranış' }}</strong><span>{{ '%.1f'|format(latest_prediction.probability * 100) }}% model olasılığı</span></div>
+          {% if latest_prediction.explanation.available %}
+            <p class="muted">Pozitif katkılar tahmin edilen sınıfı destekler; negatif katkılar bu sınıfın olasılığını düşürür. Katkılar SHAP değerleridir, risk puanı değildir.</p>
+            <div class="xai-bars" role="list" aria-label="Son tahminin SHAP katkıları">
+            {% for item in latest_prediction.explanation.contributions %}
+              <div class="xai-row" role="listitem"><div class="xai-label">{{ item.label }} <small>değer: {{ '%.3f'|format(item.value) }}</small></div><div class="xai-track"><span class="xai-fill {{ 'positive' if item.shap_value >= 0 else 'negative' }}" style="width: {{ item.bar_width }}%"></span></div><strong class="xai-value {{ 'positive-text' if item.shap_value >= 0 else 'negative-text' }}">{{ '%+.4f'|format(item.shap_value) }}</strong></div>
+            {% endfor %}
+            </div>
+            <p class="muted">Başlangıç olasılığı {{ '%.4f'|format(latest_prediction.explanation.base_value) }}; SHAP katkıları eklendiğinde modelin {{ '%.4f'|format(latest_prediction.explanation.reconstructed_probability) }} tahmini elde edilir.</p>
+          {% else %}<p class="xai-message" role="status">{{ latest_prediction.explanation.message }}</p>{% endif %}
+        {% endif %}
+      {% else %}<p class="muted">Kuruluşunuza ait henüz bir giriş olayı yok.</p>{% endif %}
+    </article>
+
+    <article class="card settings-section xai-section">
+      <div class="card-heading"><div><span>GERÇEK VERİ SETİ DENEYİ</span><h2>CIC-IDS2017</h2></div><span class="badge badge-warning">{{ 'Dosya bulundu' if cic_dataset.available else 'Yerel dosya yok' }}</span></div>
+      <p>{{ cic_dataset.message }}</p>
+      <p>CIC-IDS2017, FTP-Patator ve SSH-Patator kayıtlarını ağ akışları ve 80’den fazla trafik özelliğiyle etiketler. Mevcut model ise giriş olaylarından başarısız/başarılı sayısı, başarısızlık oranı, dakikadaki deneme ve kullanıcı adı çeşitliliği çıkarır. Bu alanlar doğrudan eşleşmediği için CIC kayıtları canlı modele aktarılmaz.</p>
+      <p class="muted">Ayrı deneysel model henüz eğitilmedi; bu nedenle gerçek veri setine ait deney sonucu gösterilmiyor. Veri dosyası için beklenen konum: <code>{{ cic_dataset.path_label }}</code>. Otomatik indirme yapılmaz.</p>
+    </article>
+  </div>
+
+  <article class="card settings-section">
+    <h2>Model değerlendirmesi</h2>
+    {% if evaluation %}
+      <p>Gerçek model çıktısı, ayrı etiketli sentetik test kümesinde hesaplanır. Bu sonuçlar üretim veya gerçek müşteri trafiği başarımı değildir. Örnek sayısı: {{ evaluation.samples }}.</p>
+      <div class="system-info-grid"><div><span>Accuracy</span><strong>{{ '%.4f'|format(evaluation.accuracy) }}</strong></div><div><span>Precision</span><strong>{{ '%.4f'|format(evaluation.precision) }}</strong></div><div><span>Recall</span><strong>{{ '%.4f'|format(evaluation.recall) }}</strong></div><div><span>F1-score</span><strong>{{ '%.4f'|format(evaluation.f1) }}</strong></div></div>
+      <h3>Confusion matrix</h3><p class="muted">Satırlar gerçek sınıf, sütunlar model tahminidir; sıra: normal, brute-force.</p>
+      <div class="table-wrap"><table><thead><tr><th>Gerçek / Tahmin</th><th>Normal</th><th>Brute-force</th></tr></thead><tbody><tr><th>Normal</th><td>{{ evaluation.confusion_matrix[0][0] }}</td><td>{{ evaluation.confusion_matrix[0][1] }}</td></tr><tr><th>Brute-force</th><td>{{ evaluation.confusion_matrix[1][0] }}</td><td>{{ evaluation.confusion_matrix[1][1] }}</td></tr></tbody></table></div>
+    {% elif evaluation_error %}<p role="status">{{ evaluation_error }}</p>
+    {% else %}<p>Model dosyası bulunmadığı için değerlendirme yapılmadı. Modeli etiketli sentetik verilerle eğitmek için <code>python -m app.ai.train</code>, değerlendirmek için <code>python -m app.ai.evaluate</code> çalıştırın.</p>{% endif %}
+  </article>
+  <article class="card settings-section"><h2>Tahmin, kural ve risk puanı</h2><p>Model tahmini, kural tespitinden ayrı bir kanıttır. Hibrit risk puanı kural ve olay kanıtlarından hesaplanır; model sinyali bu puanı sınırlı ölçüde etkileyebilir. Model olasılığı risk puanı değildir.</p><p class="muted">Firewall veya otomatik IP engelleme entegrasyonu yoktur.</p></article>
+</section></main></div>
+{% endblock %}

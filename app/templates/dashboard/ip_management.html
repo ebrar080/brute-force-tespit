@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}IP Yönetimi - AuthShield AI{% endblock %}
+{% block head %}<meta name="csrf-token" content="{{ csrf_token() }}">{% endblock %}
+{% block body %}
+<div class="app-shell">{% include '_sidebar.html' %}<main class="main-content">
+<header class="topbar"><button class="menu-button" id="menuButton" aria-label="Menüyü aç">☰</button><div><div class="eyebrow">GÜVENLİK YÖNETİMİ</div><h1>IP Yönetimi</h1></div><div class="profile"><div class="profile-text"><strong>{{ current_user.full_name }}</strong><small>Şirket yöneticisi</small></div>{% include '_logout.html' %}</div></header>
+<section class="page-body"><article class="card"><h2>IP kaydı ekle</h2><form id="ipForm" class="report-filter"><label>IP adresi <input required name="ip_address" maxlength="45" placeholder="203.0.113.10"></label><label>Kayıt türü <select name="action"><option value="watch">İzle</option><option value="blocklist">Engel listesi kaydı</option></select></label><label>Açıklama <input name="reason" maxlength="500"></label><button class="btn-primary">Kaydet</button></form><p class="muted">Bu liste AuthShield içinde idari kayıt tutar; gerçek firewall veya ağ engellemesi uygulamaz.</p><p id="ipFeedback" role="status" aria-live="polite"></p></article>
+<article class="card"><h2>Şirket IP kayıtları</h2><div class="table-wrap"><table><thead><tr><th>IP</th><th>Tür</th><th>Açıklama</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>{% for entry in entries %}<tr><td>{{ entry.ip_address }}</td><td>{{ 'Engel listesi kaydı' if entry.action == 'blocklist' else 'İzle' }}</td><td>{{ entry.reason or '—' }}</td><td>{{ 'Etkin' if entry.is_active else 'Devre dışı' }}</td><td><button class="btn-secondary ip-toggle" type="button" data-id="{{ entry.id }}" data-active="{{ 'true' if entry.is_active else 'false' }}">{{ 'Devre dışı bırak' if entry.is_active else 'Etkinleştir' }}</button></td></tr>{% else %}<tr><td colspan="5">Henüz IP kaydı yok.</td></tr>{% endfor %}</tbody></table></div></article></section></main></div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/ip-management.js') }}"></script>{% endblock %}

@@ -1,0 +1,41 @@
+<details class="card integration-card integration-guide" id="setup-guide" open>
+  <summary>Kurulum Rehberi</summary>
+  <p>Her müşteri uygulaması için önce bu sayfanın üstünden bir uygulama kaydı oluşturun. AuthShield, şirket ve uygulama eşlemesini gönderilen API anahtarından bulur; olay JSON'una şirket veya uygulama ID'si koymanız gerekmez.</p>
+  <ol>
+    <li>Uygulamayı oluşturduktan sonra görünen API anahtarını kopyalayın. Anahtar yalnızca oluşturma/yenileme yanıtında görünür; müşteri backend'inin gizli ortam değişkeninde saklayın. Tarayıcı koduna, kaynak depoya veya olay gövdesine eklemeyin.</li>
+    <li>Aşağıdaki API endpoint'ini kullanın. Yerel AuthShield için <code>http://127.0.0.1:5000/api/v1/events/login</code>; uzaktaki müşteri uygulaması için AuthShield'ın erişilebilir HTTPS adresini kullanın.</li>
+    <li>Uygulamanız başarılı veya başarısız giriş sonucunu belirledikten sonra sunucu tarafından tek bir olay gönderin.</li>
+  </ol>
+  <h3>Endpoint ve istek biçimi</h3>
+  <pre><code>POST {{ api_endpoint }}
+Authorization: Bearer &lt;AUTHSHIELD_API_KEY&gt;
+Content-Type: application/json</code></pre>
+  <h3>Başarılı giriş olayı</h3>
+  <pre><code>{
+  "username": "ornek-kullanici",
+  "ip_address": "192.0.2.10",
+  "timestamp": "2026-11-29T10:00:00Z",
+  "success": true,
+  "event_id": "success-unique-id-001"
+}</code></pre>
+  <h3>Başarısız giriş olayı</h3>
+  <pre><code>{
+  "username": "ornek-kullanici",
+  "ip_address": "192.0.2.10",
+  "timestamp": "2026-11-29T10:00:05Z",
+  "success": false,
+  "event_id": "failure-unique-id-002"
+}</code></pre>
+  <p><code>username</code>, <code>ip_address</code>, ISO 8601 <code>timestamp</code> ve boolean <code>success</code> zorunludur. Her ayrı deneme için yeni, tekrar gönderimde aynı <code>event_id</code> kullanın. Parola, oturum belirteci veya API anahtarını göndermeyin. İstemci IP'sini yalnızca uygulamanızın güvenilir bağlantı bilgisinden belirleyin.</p>
+  <h3>Bağlantıyı test etme</h3>
+  <p>Müşteri backend'inde anahtarı <code>AUTHSHIELD_API_KEY</code>, yukarıdaki tam adresi <code>AUTHSHIELD_ENDPOINT</code> ortam değişkenine koyun. Vercel kullanıyorsanız Settings → <strong>Environment Variables</strong> bölümüne sunucu tarafı değişkenleri olarak ekleyip yeniden dağıtın.</p>
+  <pre><code>response = requests.post(
+    os.environ["AUTHSHIELD_ENDPOINT"],
+    headers={"Authorization": "Bearer " + os.environ["AUTHSHIELD_API_KEY"]},
+    json=event_payload,
+    timeout=(2, 4),
+    allow_redirects=False,
+)</code></pre>
+  <p>Gerçek bir test hesabıyla bir başarılı ve bir başarısız giriş yapın. Bu sayfada ilgili uygulamanın olay sayısı artmalı; <strong>Bağlantıyı Kontrol Et</strong> son alınma zamanını doğrular. API yeni olayda <code>201</code>, aynı olayın tekrarında <code>200</code> döndürür. Anahtar hatası <code>401</code>, geçersiz gövde <code>400</code>, hız sınırı <code>429</code> döndürür.</p>
+  <p class="muted">Yerel demo için yalnızca sahte kullanıcı bilgileri kullanın. Demo ayrı olarak <code>127.0.0.1:5001</code> adresinde çalışır ve olayları AuthShield'a gerçek HTTP POST ile yollar.</p>
+</details>

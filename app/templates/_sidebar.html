@@ -1,0 +1,17 @@
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="{{ url_for('dashboard.overview') }}">
+    <span class="brand-mark">A</span><span><strong>AuthShield</strong><small>AI Security</small></span>
+  </a>
+  <nav class="nav-list">
+    <a class="nav-item {% if request.endpoint == 'dashboard.overview' %}active{% endif %}" href="{{ url_for('dashboard.overview') }}"><span>▦</span>Genel Bakış</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.live_events' %}active{% endif %}" href="{{ url_for('dashboard.live_events') }}"><span>◉</span>Canlı Olaylar</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.integrations' %}active{% endif %}" href="{{ url_for('dashboard.integrations') }}"><span>⌁</span>Entegrasyonlar</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.alerts' %}active{% endif %}" href="{{ url_for('dashboard.alerts') }}"><span>△</span>Alarmlar</a>
+    <a class="nav-item {% if request.endpoint in ('dashboard.reports', 'dashboard.export_report') %}active{% endif %}" href="{{ url_for('dashboard.reports') }}"><span>▥</span>Analiz ve Raporlar</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.ip_management' %}active{% endif %}" href="{{ url_for('dashboard.ip_management') }}"><span>◎</span>IP Yönetimi</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.detection_rules' %}active{% endif %}" href="{{ url_for('dashboard.detection_rules') }}"><span>⚙</span>Kurallar</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.ai_model' %}active{% endif %}" href="{{ url_for('dashboard.ai_model') }}"><span>✦</span>Yapay Zekâ Modeli</a>
+    <a class="nav-item {% if request.endpoint == 'dashboard.settings' %}active{% endif %}" href="{{ url_for('dashboard.settings') }}"><span>⌘</span>Sistem Ayarları</a>
+  </nav>
+  <div class="sidebar-status"><span class="status-dot"></span><div><strong>Sistem Durumu</strong><small>Çevrimiçi</small></div></div>
+</aside>

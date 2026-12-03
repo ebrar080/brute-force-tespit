@@ -1,0 +1,12 @@
+<header class="topbar">
+  <button class="menu-button" id="menuButton" aria-label="Menüyü aç">☰</button>
+  <div>
+    <div class="eyebrow">GÜVENLİK İZLEME MERKEZİ</div>
+    <h1>{% block page_title %}{% endblock %}</h1>
+  </div>
+  <div class="profile">
+    <div class="profile-text"><strong>{{ current_user.username }}</strong><small>{{ 'Yönetici' if current_user.is_admin else 'Kullanıcı' }}</small></div>
+    <div class="avatar">{{ current_user.username[0]|upper }}</div>
+    {% include '_logout.html' %}
+  </div>
+</header>

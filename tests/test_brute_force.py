@@ -1,0 +1,218 @@
+from sqlalchemy import event as sqlalchemy_event
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app import db
+from app.models import Alert, Application, LoginEvent, Organization
+from test_enterprise import login, register
+from test_security_and_migration import event, integrate
+
+
+def test_nine_failed_logins_do_not_create_an_alert(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+
+    for index in range(9):
+        response = event(client, api_key, success=False, event_id=f"failed-{index}")
+        assert response.status_code == 201
+
+    with app.app_context():
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+
+
+def test_tenth_failed_login_creates_alert_with_event_count_ten(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+
+    for index in range(10):
+        response = event(client, api_key, success=False, event_id=f"failed-{index}")
+        assert response.status_code == 201
+
+    with app.app_context():
+        alert = Alert.query.filter_by(rule_key="failed_login_burst").one()
+        assert alert.status == "open"
+        assert alert.event_count == 10
+
+
+def test_successful_logins_do_not_contribute_to_failure_threshold(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+
+    for index in range(9):
+        assert event(client, api_key, success=False, event_id=f"failed-{index}").status_code == 201
+    for index in range(5):
+        assert event(client, api_key, success=True, event_id=f"success-{index}").status_code == 201
+
+    with app.app_context():
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+
+    assert event(client, api_key, success=False, event_id="failed-9").status_code == 201
+    with app.app_context():
+        alert = Alert.query.filter_by(rule_key="failed_login_burst").one()
+        assert alert.event_count == 10
+
+
+def test_continuing_attack_updates_one_open_alert(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+
+    for index in range(12):
+        assert event(client, api_key, success=False, event_id=f"failed-{index}").status_code == 201
+
+    with app.app_context():
+        rule_alerts = Alert.query.filter(Alert.rule_key != "ml_random_forest").all()
+        assert len(rule_alerts) == 2
+        assert Alert.query.filter_by(rule_key="failed_login_burst").one().event_count == 12
+
+
+def test_events_from_different_companies_do_not_share_threshold(app):
+    first, second = app.test_client(), app.test_client()
+    register(first, "First company", "firstadmin", "first@example.com")
+    register(second, "Second company", "secondadmin", "second@example.com")
+    login(first, "firstadmin")
+    login(second, "secondadmin")
+    _, first_key = integrate(first, "First company site")
+    _, second_key = integrate(second, "Second company site")
+
+    for index in range(9):
+        assert event(first, first_key, success=False, event_id=f"first-{index}").status_code == 201
+    assert event(second, second_key, success=False, event_id="second-0").status_code == 201
+
+    with app.app_context():
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+
+    assert event(first, first_key, success=False, event_id="first-9").status_code == 201
+    with app.app_context():
+        first_org = Organization.query.filter_by(name="First company").one()
+        second_org = Organization.query.filter_by(name="Second company").one()
+        first_alerts = Alert.query.filter_by(organization_id=first_org.id).all()
+        second_alerts = Alert.query.filter_by(organization_id=second_org.id).all()
+        first_rule_alerts = [alert for alert in first_alerts if alert.rule_key != "ml_random_forest"]
+        assert len(first_rule_alerts) == 2
+        assert {alert.event_count for alert in first_rule_alerts} == {10}
+        assert [alert for alert in second_alerts if alert.rule_key != "ml_random_forest"] == []
+
+
+def test_events_from_different_apps_in_one_company_do_not_share_threshold(client, app):
+    register(client)
+    login(client)
+    _, first_key = integrate(client, "First app")
+    _, second_key = integrate(client, "Second app")
+
+    for index in range(9):
+        assert event(client, first_key, success=False, event_id=f"first-{index}").status_code == 201
+    assert event(client, second_key, success=False, event_id="second-0").status_code == 201
+
+    with app.app_context():
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+
+    assert event(client, first_key, success=False, event_id="first-9").status_code == 201
+    with app.app_context():
+        first_app = Application.query.filter_by(name="First app").one()
+        second_app = Application.query.filter_by(name="Second app").one()
+        first_alerts = Alert.query.filter_by(application_id=first_app.id).all()
+        second_alerts = Alert.query.filter_by(application_id=second_app.id).all()
+        first_rule_alerts = [alert for alert in first_alerts if alert.rule_key != "ml_random_forest"]
+        assert len(first_rule_alerts) == 2
+        assert {alert.event_count for alert in first_rule_alerts} == {10}
+        assert [alert for alert in second_alerts if alert.rule_key != "ml_random_forest"] == []
+
+
+def test_many_usernames_from_same_ip_trigger_the_user_spray_rule(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "User spray site")
+
+    for index in range(10):
+        response = event(
+            client, api_key, success=False, username=f"target-{index % 5}",
+            event_id=f"spray-{index}",
+        )
+        assert response.status_code == 201
+
+    with app.app_context():
+        rule_keys = {alert.rule_key for alert in Alert.query.filter(Alert.rule_key != "ml_random_forest").all()}
+        assert rule_keys == {"failed_login_burst", "failed_login_user_spray"}
+        spray_alert = Alert.query.filter_by(rule_key="failed_login_user_spray").one()
+        assert spray_alert.event_count == 10
+
+
+def test_duplicate_event_id_does_not_create_a_second_event_or_alert(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+
+    for index in range(9):
+        assert event(client, api_key, success=False, event_id=f"failed-{index}").status_code == 201
+
+    payload = {
+        "username": "example-user",
+        "success": False,
+        "ip_address": "192.0.2.1",
+        "timestamp": "2025-01-02T10:05:00Z",
+        "event_id": "threshold-event",
+    }
+    first = event(client, api_key, **payload)
+    duplicate = event(client, api_key, **payload)
+    assert first.status_code == 201
+    assert duplicate.status_code == 200
+    assert duplicate.json["status"] == "duplicate"
+
+    with app.app_context():
+        assert LoginEvent.query.count() == 10
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 2
+        assert Alert.query.filter_by(rule_key="failed_login_burst").one().event_count == 10
+
+
+def test_invalid_event_does_not_call_brute_force_detection(client, monkeypatch):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+    calls = []
+
+    def record_detection_call(login_event):
+        calls.append(login_event)
+
+    monkeypatch.setattr("app.dashboard.routes.detect_brute_force", record_detection_call)
+    response = event(client, api_key, success=False, ip_address="not-an-ip")
+
+    assert response.status_code == 400
+    assert calls == []
+
+
+def test_commit_error_rolls_back_event_and_alert_together(client, app, monkeypatch):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Brute force site")
+    for index in range(9):
+        assert event(client, api_key, success=False, event_id=f"failed-{index}").status_code == 201
+
+    def fail_marked_commit(session):
+        if session.info.pop("fail_brute_force_commit", False):
+            raise SQLAlchemyError("controlled commit failure")
+
+    sqlalchemy_event.listen(Session, "before_commit", fail_marked_commit)
+    try:
+        from app.dashboard import routes
+
+        detector = routes.detect_brute_force
+
+        def detect_then_mark_commit_error(login_event):
+            alert = detector(login_event)
+            if alert is not None:
+                db.session().info["fail_brute_force_commit"] = True
+            return alert
+
+        monkeypatch.setattr(routes, "detect_brute_force", detect_then_mark_commit_error)
+        failed_commit = event(client, api_key, success=False, event_id="failed-9")
+    finally:
+        sqlalchemy_event.remove(Session, "before_commit", fail_marked_commit)
+
+    assert failed_commit.status_code == 500
+    with app.app_context():
+        assert LoginEvent.query.count() == 9
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0

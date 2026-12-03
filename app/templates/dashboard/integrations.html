@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block title %}Entegrasyonlar - AuthShield AI{% endblock %}
+{% block body %}
+<div class="app-shell">
+  {% include '_sidebar.html' %}
+  <main class="main-content">
+    <header class="topbar">
+      <button class="menu-button" id="menuButton" aria-label="Menüyü aç">☰</button>
+      <div><div class="eyebrow">{{ current_user.organization.name }}</div><h1>Entegrasyonlar</h1></div>
+      <div class="profile">
+        <div class="profile-text"><strong>{{ current_user.full_name }}</strong><small>Şirket yöneticisi</small></div>
+        <div class="avatar">{{ current_user.full_name[0]|upper }}</div>
+        {% include '_logout.html' %}
+      </div>
+    </header>
+    <section class="page-body">
+      {% include '_flash.html' %}
+      <div class="integration-layout">
+        <div class="integration-stack">
+          <article class="card integration-card">
+            <h2>Web Sitesi Ekle</h2>
+            <form method="post" action="{{ url_for('dashboard.integrations') }}">
+              {{ form.hidden_tag() }}
+              {% for field in (form.name, form.domain) %}
+                {{ field.label }}{{ field(class='form-control') }}
+                {% for error in field.errors %}<span class="field-error">{{ error }}</span>{% endfor %}
+              {% endfor %}
+              {{ form.submit(class='btn-primary') }}
+            </form>
+          </article>
+          <article class="card integration-card">
+            <h2>API Endpoint</h2>
+            <code class="integration-code" id="integration-endpoint">{{ api_endpoint }}</code>
+            <div class="integration-actions">
+              <button class="btn-secondary" type="button" data-copy="integration-endpoint">Adresi Kopyala</button>
+              <a class="btn-secondary" href="#setup-guide" data-guide>Kurulum Rehberi</a>
+            </div>
+            <span class="integration-feedback" role="status" id="copy-feedback"></span>
+          </article>
+        </div>
+        <section class="integration-stack" aria-label="Uygulamalar">
+          {% for application, status in applications %}
+          <article class="card integration-card" data-integration>
+            <div class="integration-heading">
+              <div><h2>{{ application.name }}</h2><p>{{ application.domain }}</p></div>
+              <span class="badge {{ status.badge }}" data-connection-badge>{{ status.label }}</span>
+            </div>
+            <dl class="integration-details">
+              <div><dt>Son Alınan Olay (TRT)</dt><dd data-last-received>{{ status.last_received }}</dd></div>
+              <div><dt>Toplam Olay</dt><dd data-event-count>{{ status.event_count }}</dd></div>
+            </dl>
+            {% if key_application_id == application.id and created_key %}
+              <strong>Yeni API Anahtarı</strong>
+              <p>Bu anahtar yalnızca şimdi gösterilir. Sunucunuzun ortam değişkenlerine kaydedin.</p>
+              <code class="integration-code">{{ created_key }}</code>
+            {% else %}
+              <strong>API Anahtarı</strong>
+              <code class="integration-code" aria-label="Maskelenmiş API anahtarı">authshield_••••••••••••••••</code>
+            {% endif %}
+            <div class="integration-actions">
+              <button class="btn-secondary" type="button" data-check-url="{{ url_for('dashboard.integration_status', application_id=application.id) }}">Bağlantıyı Kontrol Et</button>
+              <a class="btn-secondary" href="#setup-guide" data-guide>Kurulum Rehberi</a>
+              <form method="post" action="{{ url_for('dashboard.reissue_api_key', application_id=application.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn-secondary" type="submit">Anahtarı Yenile</button>
+              </form>
+              {% if application.is_active %}
+              <form method="post" action="{{ url_for('dashboard.cancel_application', application_id=application.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="btn-secondary" type="submit">Anahtarı İptal Et</button>
+              </form>
+              {% endif %}
+            </div>
+            <span class="integration-feedback" role="status" data-check-feedback></span>
+          </article>
+          {% else %}
+            <div class="card empty-state">Henüz uygulama eklenmedi.</div>
+          {% endfor %}
+        </section>
+      </div>
+      {% include 'dashboard/_integration_guide.html' %}
+    </section>
+  </main>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/integrations.js') }}" defer></script>{% endblock %}
