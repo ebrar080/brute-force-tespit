@@ -88,6 +88,8 @@ def _upsert_open_alert(application, login_event, rule_key, rule, event_count,
     if known_bad:
         description += " Bilinen kötü IP listesinde."
         score = min(100, score + 10)
+    if rule_key == "failed_login_early_warning":
+        score = min(score, 59)
     severity = severity_for_score(score)
     if trusted_ip:
         severity = {"critical": "high", "high": "medium", "medium": "low", "low": "low"}[severity]

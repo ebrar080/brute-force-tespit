@@ -3,7 +3,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import db
-from app.models import Alert, Application, LoginEvent, Organization
+from app.models import Alert, Application, LoginEvent, Organization, OrganizationRuleSetting
 from test_enterprise import login, register
 from test_security_and_migration import event, integrate
 
@@ -29,6 +29,25 @@ def test_four_failed_logins_do_not_create_early_warning(client, app):
         assert event(client, api_key, success=False, event_id=f"below-warning-{index}").status_code == 201
     with app.app_context():
         assert Alert.query.filter_by(rule_key="failed_login_early_warning").count() == 0
+
+
+def test_known_bad_ip_does_not_raise_early_warning_above_medium(client, app, monkeypatch):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Known bad warning site")
+    with app.app_context():
+        application = Application.query.filter_by(name="Known bad warning site").one()
+        for key in ("failed_login_burst", "failed_login_flood"):
+            db.session.add(OrganizationRuleSetting(organization_id=application.organization_id,
+                rule_key=key, enabled=False, failed_login_threshold=10, window_seconds=60))
+        db.session.commit()
+    monkeypatch.setattr("app.detection.brute_force.is_known_bad_ip", lambda _address: True)
+    for index in range(25):
+        assert event(client, api_key, success=False, event_id=f"known-bad-{index}").status_code == 201
+    with app.app_context():
+        alert = Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").one()
+        assert alert.risk_score <= 59
+        assert alert.severity == "medium"
 
 
 def test_tenth_failed_login_creates_alert_with_event_count_ten(client, app):
