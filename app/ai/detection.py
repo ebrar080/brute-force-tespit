@@ -52,6 +52,8 @@ def detect_ml_brute_force(login_event):
             score = min(59, score + 10)
             if "Bilinen kötü IP listesinde" not in alert.description:
                 alert.description += " Bilinen kötü IP listesinde."
+        if alert.rule_key == "failed_login_early_warning":
+            score = min(score, 59)
         alert.risk_score = score
         alert.ml_probability = prediction["probability"]
         alert.severity = severity_for_score(score)
@@ -68,6 +70,7 @@ def detect_ml_brute_force(login_event):
             prediction["class"], prediction["probability"])))
         if is_known_bad_ip(login_event.ip_address):
             score = min(100, score + 10)
+        score = min(score, 59)
         if early is None:
             early = Alert(organization_id=application.organization_id, application_id=application.id,
                 rule_key="failed_login_early_warning", title="Erken uyarı: şüpheli giriş davranışı",

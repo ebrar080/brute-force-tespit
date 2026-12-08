@@ -200,9 +200,12 @@ def detect_brute_force(login_event, threshold=FAILURE_THRESHOLD, window_seconds=
 
     # Fold same-IP tier alerts into the strongest currently-open tier.
     tiers = {"failed_login_early_warning": 1, "failed_login_burst": 2, "failed_login_flood": 3}
+    tier_window_start = event_timestamp - timedelta(seconds=60)
     tier_alerts = Alert.query.filter(Alert.organization_id == application.organization_id,
         Alert.application_id == application.id, Alert.source_ip == login_event.ip_address,
-        Alert.status == "open", Alert.rule_key.in_(tiers)).all()
+        Alert.status == "open", Alert.rule_key.in_(tiers),
+        Alert.last_event_at >= tier_window_start,
+        Alert.last_event_at <= event_timestamp).all()
     if len(tier_alerts) > 1:
         strongest = max(tier_alerts, key=lambda alert: tiers[alert.rule_key])
         for weaker in tier_alerts:

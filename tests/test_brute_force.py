@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -109,6 +111,49 @@ def test_tiered_ip_alerts_keep_only_strongest_open_alert(client, app):
         open_tiers = [alert for alert in tier_alerts if alert.status == "open"]
         assert len(open_tiers) == 1
         assert open_tiers[0].rule_key == "failed_login_flood"
+
+
+def test_recent_early_warning_updates_despite_stale_burst_and_ml_reuses_it(
+    client, app, monkeypatch,
+):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Stale tier alert site")
+    with app.app_context():
+        application = Application.query.filter_by(name="Stale tier alert site").one()
+        stale_time = datetime(2025, 1, 2, 10, 0)
+        db.session.add(Alert(
+            organization_id=application.organization_id,
+            application_id=application.id,
+            rule_key="failed_login_burst",
+            title="Eski burst alarmı",
+            description="Önceki saldırı penceresi.",
+            severity="high",
+            status="open",
+            source_ip="192.0.2.1",
+            username="example-user",
+            first_event_at=stale_time,
+            last_event_at=stale_time,
+            event_count=10,
+            risk_score=70,
+        ))
+        db.session.commit()
+
+    monkeypatch.setattr(
+        "app.ai.detection.predict_event",
+        lambda _features: {"class": "brute_force", "probability": 0.9, "explanation": {}},
+    )
+    for index in range(8):
+        assert event(client, api_key, success=False, event_id=f"stale-tier-{index}").status_code == 201
+
+    with app.app_context():
+        warnings = Alert.query.filter_by(rule_key="failed_login_early_warning").all()
+        assert len(warnings) == 1
+        assert warnings[0].status == "open"
+        assert warnings[0].event_count == 8
+        assert warnings[0].ml_probability == 0.9
+        stale_burst = Alert.query.filter_by(rule_key="failed_login_burst").one()
+        assert stale_burst.status == "open"
 
 
 def test_rules_page_lists_tiered_thresholds_and_rationale(client):
