@@ -21,6 +21,16 @@ def test_nine_failed_logins_do_not_create_an_alert(client, app):
         assert Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").count() == 1
 
 
+def test_four_failed_logins_do_not_create_early_warning(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Below warning site")
+    for index in range(4):
+        assert event(client, api_key, success=False, event_id=f"below-warning-{index}").status_code == 201
+    with app.app_context():
+        assert Alert.query.filter_by(rule_key="failed_login_early_warning").count() == 0
+
+
 def test_tenth_failed_login_creates_alert_with_event_count_ten(client, app):
     register(client)
     login(client)
@@ -82,6 +92,17 @@ def test_tiered_ip_alerts_keep_only_strongest_open_alert(client, app):
         assert open_tiers[0].rule_key == "failed_login_flood"
 
 
+def test_rules_page_lists_tiered_thresholds_and_rationale(client):
+    register(client)
+    login(client)
+    page = client.get("/rules")
+    assert page.status_code == 200
+    assert b"failed_login_early_warning" in page.data
+    assert b"failed_login_burst" in page.data
+    assert b"failed_login_flood" in page.data
+    assert "Eşik gerekçesi".encode() in page.data
+
+
 def test_failed_logins_followed_by_success_create_critical_takeover_alert(client, app):
     register(client)
     login(client)
@@ -104,6 +125,59 @@ def test_nine_recent_failures_followed_by_success_do_not_raise_takeover(client, 
     event(client, api_key, username="target", success=True, event_id="below-takeover-success")
     with app.app_context():
         assert Alert.query.filter_by(rule_key="failed_then_success").count() == 0
+
+
+def test_takeover_detects_username_failures_from_multiple_ips(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Username takeover site")
+    for index in range(10):
+        response = event(client, api_key, username="target", ip_address=f"192.0.2.{index + 1}",
+                         success=False, event_id=f"username-failure-{index}")
+        assert response.status_code == 201
+    assert event(client, api_key, username="target", ip_address="198.51.100.1",
+                 success=True, event_id="username-success").status_code == 201
+    with app.app_context():
+        alert = Alert.query.filter_by(rule_key="failed_then_success").one()
+        assert alert.severity == "critical"
+        assert alert.risk_score >= 90
+        assert "10" in alert.description and "target" in alert.description
+
+
+def test_failures_outside_ten_minute_window_do_not_raise_takeover(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Expired takeover site")
+    for index in range(10):
+        response = event(client, api_key, username="target", success=False,
+                         timestamp=f"2025-01-02T09:{30 + index:02d}:00Z",
+                         event_id=f"expired-failure-{index}")
+        assert response.status_code == 201
+    assert event(client, api_key, username="target", success=True,
+                 timestamp="2025-01-02T10:05:00Z", event_id="expired-success").status_code == 201
+    with app.app_context():
+        assert Alert.query.filter_by(rule_key="failed_then_success").count() == 0
+
+
+def test_other_company_failures_do_not_trigger_takeover(app):
+    first, second = app.test_client(), app.test_client()
+    register(first, "Takeover first", "takeoverfirst", "takeoverfirst@example.com")
+    register(second, "Takeover second", "takeoversecond", "takeoversecond@example.com")
+    login(first, "takeoverfirst")
+    login(second, "takeoversecond")
+    _, first_key = integrate(first, "Takeover first site")
+    _, second_key = integrate(second, "Takeover second site")
+    for index in range(9):
+        event(first, first_key, username="target", success=False,
+              event_id=f"tenant-failure-{index}")
+    event(second, second_key, username="target", success=False, event_id="other-tenant-failure")
+    assert event(first, first_key, username="target", success=True,
+                 event_id="tenant-success").status_code == 201
+    with app.app_context():
+        first_org = Organization.query.filter_by(name="Takeover first").one()
+        second_org = Organization.query.filter_by(name="Takeover second").one()
+        assert Alert.query.filter_by(organization_id=first_org.id, rule_key="failed_then_success").count() == 0
+        assert Alert.query.filter_by(organization_id=second_org.id, rule_key="failed_then_success").count() == 0
 
 
 def test_events_from_different_companies_do_not_share_threshold(app):
