@@ -17,6 +17,8 @@ Mevcut üç kural korunur. Yeni aynı IP kuralları, varsayılan değerler ve ö
 
 Olay alma sırası içinde kural ve model tespiti çalışır. Bildirimler olay transaction'ı commit edildikten sonra kuyrukta işlenir. Webhook imzası `X-AuthShield-Signature` başlığında HMAC-SHA256 biçimindedir. E-posta için `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` ve `SMTP_FROM` ayarlanmalıdır. Webhook hedefleri HTTPS olmalı ve özel/yerel IP'lere çözümlenmemelidir.
 
+Bildirim kanalları `/settings` sayfasından eklenip kapatılabilir veya silinebilir; test bildirimi de aynı ekrandan gönderilir. Webhook imza anahtarı oluşturulurken bir defa gösterilir ve uygulamanın `SECRET_KEY` değeriyle şifrelenmiş olarak saklanır. Gönderim en çok üç kez denenir; kısa hata türü ve HTTP durumu kayıt edilir. Aynı alarm/kanal için dakikada en fazla bir kayıt oluşturulur.
+
 `GET /api/v1/blocklist` uygulama Bearer anahtarıyla şirketin etkin engel listesi kayıtlarını ve son saatteki kritik alarm IP'lerini öneri olarak döndürür. AuthShield engellemeyi kendisi uygulamaz, öneri sunar.
 
 ## Yapay zekâ değerlendirmesi
