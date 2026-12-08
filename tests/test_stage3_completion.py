@@ -159,7 +159,7 @@ def test_settings_page_is_admin_only_and_profile_fields_are_saved(client, app):
     login(client)
     page = client.get("/settings")
     assert page.status_code == 200
-    assert b"Bildirim tercihleri" in page.data
+    assert "Bildirim kanalları".encode() in page.data
     response = client.post("/settings", data={
         "full_name": "Updated Admin", "email": "updated@example.com",
     })

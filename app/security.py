@@ -22,22 +22,28 @@ def organization_admin_required(view):
 
 
 def consume_limit(scope, identity, limit, seconds):
-    """Atomically count requests in a shared, bounded SQLite fixed window."""
+    """Atomically enforce a bounded two-bucket weighted sliding window."""
     now = int(time.time())
-    expires = (now // seconds + 1) * seconds
-    retry_after = expires - now
-    key = hashlib.sha256(f"{scope}:{identity}".encode()).hexdigest()
+    bucket = now // seconds
+    elapsed = now % seconds
+    expires = (bucket + 2) * seconds
+    retry_after = max(1, seconds - elapsed)
     table = RateLimit.__table__
     with db.engine.begin() as connection:
         # The first write serializes concurrent workers before the capacity check.
         connection.execute(delete(table).where(table.c.expires <= now))
-        count = connection.scalar(select(table.c.count).where(table.c.key == key))
-        if count is None and connection.scalar(select(func.count()).select_from(table)) >= 10000:
+        current_key = hashlib.sha256(f"{scope}:{identity}:{bucket}".encode()).hexdigest()
+        previous_key = hashlib.sha256(f"{scope}:{identity}:{bucket - 1}".encode()).hexdigest()
+        current_count = connection.scalar(select(table.c.count).where(table.c.key == current_key)) or 0
+        previous_count = connection.scalar(select(table.c.count).where(table.c.key == previous_key)) or 0
+        previous_weight = max(0, seconds - elapsed - 1) / seconds
+        weighted_count = current_count + previous_count * previous_weight
+        if current_count == 0 and connection.scalar(select(func.count()).select_from(table)) >= 10000:
             return retry_after
-        if count is not None and count >= limit:
+        if weighted_count >= limit:
             return retry_after
-        statement = insert(table).values(key=key, expires=expires, count=1)
+        statement = insert(table).values(key=current_key, expires=expires, count=1)
         connection.execute(statement.on_conflict_do_update(
-            index_elements=[table.c.key], set_={"count": table.c.count + 1}
+            index_elements=[table.c.key], set_={"count": table.c.count + 1, "expires": expires}
         ))
     return None

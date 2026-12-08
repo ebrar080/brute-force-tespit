@@ -163,5 +163,5 @@ def test_ai_page_explains_only_the_latest_event_from_the_current_company(
 
     assert response.status_code == 200
     assert b"xai-fill global" in response.data
-    assert response.data.count(b"class=\"xai-row\"") == 10
+    assert response.data.count(b"class=\"xai-row\"") == 2 * len(FEATURE_NAMES)
     assert selected_organizations == [own_id]

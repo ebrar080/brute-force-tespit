@@ -25,6 +25,10 @@ Bildirim kanalları `/settings` sayfasından eklenip kapatılabilir veya silineb
 
 Eğitim ve değerlendirme sentetik örnekler kullanır; canlı `login_events` eğitimde kullanılmaz. Accuracy, precision, recall, F1, başarısız giriş eşiği 10 baseline'ı ve 5 katlı doğrulama çıktısında kaynak etiketi bulunur. `--scenario hard`, zor sentetik örnekleri değerlendirir. Bütün metrikler için: **veri kaynağı: sentetik, gerçek veriyle doğrulanmadı**.
 
+Sabit tohum 42 ile sentetik eğitimde yeni özellik önemleri: `failed_login_count` 0.3502, `failed_last_5min` 0.2675, `failure_ratio` 0.2063, `attempts_per_minute` 0.0955, `unique_username_count` 0.0453, `avg_gap_seconds` 0.0200, `failure_trend` 0.0147, `success_count` 0.0004 ve `is_new_ip` 0.0000. Eski sentetik model dosyasındaki `success_count` önemi 0.0043'tü; eski 60 saniyelik `attempts_per_minute` değeri pencere içindeki toplam olay sayısına eşitti. Yeni özellik, zaman damgalı olaylarda gözlenen aralığa göre hızı hesaplar. Bu önem değerleri sentetik veri içindir.
+
+Son yerel sentetik değerlendirmede standart F1 0.9967, zor senaryo F1 0.9744, 5 katlı F1 ortalaması 0.9950 (std 0.0067) çıktı. Aynı sentetik test kümesinde yalnızca başarısız giriş >= 10 baseline F1 0.6667 idi. Bu sonuçlar gerçek veriyle doğrulanmadı.
+
 `scripts/threshold_analysis.py` eşik 3, 5, 8, 10, 15, 20 ve 25 için sentetik yanlış alarm, kaçırma ve gecikme ölçülerini üretir. `scripts/benchmark_ingestion.py` geçici SQLite ile yerel olay/saniye ve p95 gecikmeyi ölçer. Sonuçlar yerel ölçümdür, üretim garantisi değildir.
 
 ## Veritabanı geçişi

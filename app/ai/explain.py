@@ -127,7 +127,7 @@ def explain_prediction(features, predicted_class, model_path=None):
         if explainer is None:
             return {"available": False, "message": error, "contributions": []}
 
-        row = np.asarray([[float(features[name]) for name in FEATURE_NAMES]], dtype=float)
+        row = np.asarray([[float(features.get(name, 0)) for name in FEATURE_NAMES]], dtype=float)
         class_index = _class_index(model, predicted_class)
         raw = explainer.shap_values(row, check_additivity=True)
         shap_values = _values_for_class(raw, class_index, len(FEATURE_NAMES))
@@ -141,7 +141,7 @@ def explain_prediction(features, predicted_class, model_path=None):
             {
                 "name": name,
                 "label": FEATURE_LABELS[name],
-                "value": float(features[name]),
+                "value": float(features.get(name, 0)),
                 "shap_value": float(shap_values[index]),
             }
             for index, name in enumerate(FEATURE_NAMES)

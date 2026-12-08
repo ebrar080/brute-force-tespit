@@ -34,6 +34,11 @@ def features_from_events(events, is_new_ip=0, failed_last_5min=None):
     successful = attempts - failed
     timed_items = [item for item in items if hasattr(item, "timestamp") and item.timestamp is not None]
     ordered = sorted(timed_items, key=lambda item: item.timestamp)
+    if len(ordered) > 1:
+        observed_seconds = (ordered[-1].timestamp - ordered[0].timestamp).total_seconds()
+        attempts_per_minute = attempts * 60.0 / max(1.0, observed_seconds)
+    else:
+        attempts_per_minute = float(attempts)
     gaps = [(ordered[index].timestamp - ordered[index - 1].timestamp).total_seconds()
             for index in range(1, len(ordered))]
     if timed_items:
@@ -47,7 +52,7 @@ def features_from_events(events, is_new_ip=0, failed_last_5min=None):
         "failed_login_count": failed,
         "success_count": successful,
         "failure_ratio": failed / attempts if attempts else 0.0,
-        "attempts_per_minute": attempts * 60.0 / WINDOW_SECONDS,
+        "attempts_per_minute": attempts_per_minute,
         "unique_username_count": len({item.username for item in items}),
         "avg_gap_seconds": sum(gaps) / len(gaps) if gaps else 0.0,
         "failed_last_5min": (sum(not item.success for item in timed_items if cutoff and item.timestamp >= cutoff - timedelta(minutes=5))

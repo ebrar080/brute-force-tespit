@@ -3,6 +3,7 @@ import argparse
 from pathlib import Path
 
 from app.ai.synthetic_data import make_synthetic_dataset
+from app.ai.features import FEATURE_VERSION
 
 
 def train_model(output_path=None, samples_per_class=800, random_state=42):
@@ -32,6 +33,7 @@ def train_model(output_path=None, samples_per_class=800, random_state=42):
     joblib.dump({
         "model": model,
         "feature_names": feature_names,
+        "feature_version": FEATURE_VERSION,
         "training_source": "synthetic_labeled",
         "training_samples": int(len(train_features)),
         "held_out_samples": int(len(held_out_features)),
@@ -46,4 +48,13 @@ if __name__ == "__main__":
     parser.add_argument("--samples-per-class", type=int, default=800)
     parser.add_argument("--seed", type=int, default=42)
     arguments = parser.parse_args()
-    print(f"Trained model saved to {train_model(arguments.output, arguments.samples_per_class, arguments.seed)}")
+    model_path = train_model(arguments.output, arguments.samples_per_class, arguments.seed)
+    print(f"Trained synthetic model saved to {model_path}")
+    try:
+        import joblib
+        loaded = joblib.load(model_path)
+        print("Feature importance (veri kaynağı: sentetik, gerçek veriyle doğrulanmadı):")
+        for name, importance in sorted(zip(loaded["feature_names"], loaded["model"].feature_importances_), key=lambda item: item[1], reverse=True):
+            print(f"{name}: {importance:.4f}")
+    except Exception:
+        print("Feature importance could not be displayed.")

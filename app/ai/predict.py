@@ -77,7 +77,7 @@ def predict_event_class(features, model_path=None):
     if model is None:
         return None
     try:
-        row = [[float(features[name]) for name in FEATURE_NAMES]]
+        row = [[float(features.get(name, 0)) for name in FEATURE_NAMES]]
         return str(model.predict(row)[0])
     except Exception:
         return None
@@ -92,7 +92,7 @@ def predict_event(features, model_path=None):
     if model is None:
         return None
     try:
-        row = [[float(features[name]) for name in FEATURE_NAMES]]
+        row = [[float(features.get(name, 0)) for name in FEATURE_NAMES]]
         label = str(model.predict(row)[0])
         probabilities = model.predict_proba(row)[0]
         classes = [str(item) for item in model.classes_]

@@ -748,13 +748,16 @@ def receive_login_event():
             status="open").all()}
         changed_alerts = []
         for detector in (detect_brute_force, detect_account_takeover, detect_ml_brute_force):
+            savepoint = db.session.begin_nested()
             try:
-                with db.session.begin_nested():
-                    detected = detector(event)
-                    if detected is not None:
-                        changed_alerts.append(detected)
+                detected = detector(event)
             except Exception as error:
+                savepoint.rollback()
                 current_app.logger.error("Login event detector failed (%s).", type(error).__name__)
+            else:
+                savepoint.commit()
+                if detected is not None:
+                    changed_alerts.append(detected)
         db.session.commit()
         severity_rank = {"low": 0, "medium": 1, "high": 2, "critical": 3}
         for alert_id in {alert.id for alert in changed_alerts if alert.id is not None}:

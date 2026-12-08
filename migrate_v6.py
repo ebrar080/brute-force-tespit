@@ -44,13 +44,14 @@ def migrate(database_path):
             changed = True
             connection.execute("CREATE TABLE organization_rule_settings (id INTEGER PRIMARY KEY, organization_id INTEGER NOT NULL REFERENCES organizations(id) ON DELETE CASCADE, rule_key VARCHAR(80) NOT NULL, enabled BOOLEAN NOT NULL DEFAULT 1, failed_login_threshold INTEGER NOT NULL, window_seconds INTEGER NOT NULL, CONSTRAINT uq_org_rule_setting UNIQUE(organization_id, rule_key))")
             connection.execute("CREATE INDEX ix_organization_rule_settings_organization_id ON organization_rule_settings(organization_id)")
-        indexes = {row[1] for row in connection.execute("PRAGMA index_list(login_events)")} if "login_events" in tables else set()
-        for name, columns in (("ix_login_events_app_ip_timestamp", "application_id, ip_address, timestamp"),
-                              ("ix_login_events_app_username_timestamp", "application_id, username, timestamp")):
-            if name not in indexes:
-                if not changed: backup = backup_database(path, uri)
-                changed = True
-                connection.execute(f"CREATE INDEX {name} ON login_events({columns})")
+        if "login_events" in tables:
+            indexes = {row[1] for row in connection.execute("PRAGMA index_list(login_events)")}
+            for name, columns in (("ix_login_events_app_ip_timestamp", "application_id, ip_address, timestamp"),
+                                  ("ix_login_events_app_username_timestamp", "application_id, username, timestamp")):
+                if name not in indexes:
+                    if not changed: backup = backup_database(path, uri)
+                    changed = True
+                    connection.execute(f"CREATE INDEX {name} ON login_events({columns})")
         if "notification_channels" not in tables:
             if not changed: backup = backup_database(path, uri)
             changed = True

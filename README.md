@@ -56,3 +56,9 @@ python -m pytest -q
 ```
 
 Aktif testler bellek içi ve geçici dosya tabanlı SQLite kullanır. Testler mevcut `instance/authshield.db` dosyasına dokunmaz.
+
+## 4. etap
+
+Etap 4; kademeli ve yavaş brute-force kurallarını, şirket başına eşik ayarlarını, çevrimdışı örnek IP listesini, imzalı webhook/e-posta bildirim kanallarını ve öneri amaçlı blocklist API'sini ekler. Kurulumdaki mevcut v5 veritabanını uygulamayı durdurduktan sonra `python migrate_v6.py` ile yükseltin. Ayrıntılar ve sınırlılıklar [Etap 4 kılavuzunda](docs/PHASE_4.md) yer alır.
+
+Model değerlendirmeleri yalnızca sentetik veridir: gerçek veriyle doğrulanmadı. Ingestion benchmark sonuçları yerel ölçümdür, üretim garantisi değildir.

@@ -64,7 +64,7 @@ def test_database_feature_window_is_scoped_to_app_ip_and_one_minute(app):
 
     assert features["failed_login_count"] == 2
     assert features["success_count"] == 1
-    assert features["attempts_per_minute"] == 3
+    assert features["attempts_per_minute"] == 3.6
     assert features["unique_username_count"] == 3
 
 

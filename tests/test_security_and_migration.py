@@ -167,6 +167,27 @@ def test_login_limit_expires(client, monkeypatch):
     assert login(client).status_code == 302
 
 
+def test_rate_limit_sliding_window_weights_previous_bucket(app, monkeypatch):
+    import app.security as security
+
+    class Clock:
+        current = 59
+        def time(self):
+            return self.current
+
+    clock = Clock()
+    monkeypatch.setattr(security, "time", clock)
+    with app.app_context():
+        assert security.consume_limit("sliding", "id", 3, 60) is None
+        assert security.consume_limit("sliding", "id", 3, 60) is None
+        assert security.consume_limit("sliding", "id", 3, 60) is None
+        assert security.consume_limit("sliding", "id", 3, 60) is not None
+        clock.current = 90
+        assert security.consume_limit("sliding", "id", 3, 60) is None
+        assert security.consume_limit("sliding", "id", 3, 60) is None
+        assert security.consume_limit("sliding", "id", 3, 60) is not None
+
+
 def test_csrf_is_required_for_login_registration_and_logout():
     settings = config("sqlite:///:memory:") | {"WTF_CSRF_ENABLED": True}
     client = create_app(settings).test_client()
