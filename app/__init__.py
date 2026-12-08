@@ -135,6 +135,9 @@ def create_app(config=None):
             alert_columns = {column["name"] for column in schema.get_columns("alerts")}
             if not {"risk_score", "ml_probability"} <= alert_columns or not schema.has_table("managed_ips"):
                 raise RuntimeError("Run migrate_v5.py before starting AuthShield AI.")
+        if schema.has_table("managed_ips"):
+            if "trusted" not in {column["name"] for column in schema.get_columns("managed_ips")}:
+                raise RuntimeError("Run migrate_v6.py before starting AuthShield AI.")
         db.create_all()
 
     return app

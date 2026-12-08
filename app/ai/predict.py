@@ -3,7 +3,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 
-from app.ai.features import FEATURE_NAMES
+from app.ai.features import FEATURE_NAMES, FEATURE_VERSION
 
 
 def default_model_path():
@@ -21,7 +21,7 @@ def _load_cached_artifact(path_text, modified_ns):
         import joblib
 
         artifact = joblib.load(path_text)
-        if tuple(artifact.get("feature_names", ())) != FEATURE_NAMES:
+        if tuple(artifact.get("feature_names", ())) != FEATURE_NAMES or artifact.get("feature_version") != FEATURE_VERSION:
             return None
         model = artifact.get("model")
         if model is None or not hasattr(model, "predict_proba"):
@@ -57,7 +57,18 @@ def model_metadata(model_path=None):
         "training_samples": artifact.get("training_samples"),
         "held_out_samples": artifact.get("held_out_samples"),
         "random_state": artifact.get("random_state"),
+        "feature_version": artifact.get("feature_version"),
     }
+
+
+def model_artifact_is_outdated(model_path=None):
+    path = Path(model_path or default_model_path()).expanduser().resolve()
+    try:
+        import joblib
+        artifact = joblib.load(path)
+        return tuple(artifact.get("feature_names", ())) != FEATURE_NAMES or artifact.get("feature_version") != FEATURE_VERSION
+    except Exception:
+        return False
 
 
 def predict_event_class(features, model_path=None):

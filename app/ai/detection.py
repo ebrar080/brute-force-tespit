@@ -7,6 +7,7 @@ from app import db
 from app.ai.features import features_for_login_event
 from app.ai.predict import predict_event
 from app.detection.risk import hybrid_risk_score, severity_for_score
+from app.detection.bad_ips import is_known_bad_ip
 from app.models import Alert, Application, LoginEvent
 
 
@@ -47,12 +48,39 @@ def detect_ml_brute_force(login_event):
             features["unique_username_count"],
             prediction["class"], prediction["probability"],
         )
+        if is_known_bad_ip(login_event.ip_address):
+            score = min(59, score + 10)
+            if "Bilinen kötü IP listesinde" not in alert.description:
+                alert.description += " Bilinen kötü IP listesinde."
         alert.risk_score = score
         alert.ml_probability = prediction["probability"]
         alert.severity = severity_for_score(score)
 
     if prediction["class"] != "brute_force" or prediction["probability"] < ML_ALERT_THRESHOLD:
         return None
+
+    if features["failed_login_count"] < 10:
+        early = Alert.query.filter_by(organization_id=application.organization_id,
+            application_id=application.id, rule_key="failed_login_early_warning",
+            source_ip=login_event.ip_address, status="open").filter(Alert.last_event_at >= start).first()
+        score = min(59, max(35, hybrid_risk_score("failed_login_early_warning",
+            features["failed_login_count"], features["unique_username_count"],
+            prediction["class"], prediction["probability"])))
+        if is_known_bad_ip(login_event.ip_address):
+            score = min(100, score + 10)
+        if early is None:
+            early = Alert(organization_id=application.organization_id, application_id=application.id,
+                rule_key="failed_login_early_warning", title="Erken uyarı: şüpheli giriş davranışı",
+                description="ML erken uyarısı: şüpheli giriş davranışı.", severity="medium", status="open",
+                source_ip=login_event.ip_address, username=login_event.username,
+                first_event_at=timestamp, last_event_at=timestamp,
+                event_count=features["failed_login_count"], risk_score=score,
+                ml_probability=prediction["probability"])
+            db.session.add(early)
+        else:
+            early.ml_probability = prediction["probability"]
+            early.risk_score = score
+        return early
 
     first = db.session.query(func.min(LoginEvent.timestamp)).filter(
         LoginEvent.application_id == application.id,
@@ -74,10 +102,14 @@ def detect_ml_brute_force(login_event):
         features["unique_username_count"],
         prediction["class"], prediction["probability"],
     )
+    if is_known_bad_ip(login_event.ip_address):
+        score = min(100, score + 10)
     description = (
         "Random Forest, son 60 saniyedeki olay özelliklerini brute-force olarak sınıflandırdı. "
         "Olasılık ayrı kanıt alanında gösterilir; risk puanı değildir. Otomatik IP engellemesi yapılmaz."
     )
+    if is_known_bad_ip(login_event.ip_address):
+        description += " Bilinen kötü IP listesinde."
     if alert is None:
         alert = Alert(
             organization_id=application.organization_id,

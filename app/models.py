@@ -66,6 +66,8 @@ class LoginEvent(db.Model):
     __tablename__ = "login_events"
     __table_args__ = (
         db.Index("ux_login_events_application_event_id", "application_id", "event_id", unique=True),
+        db.Index("ix_login_events_app_ip_timestamp", "application_id", "ip_address", "timestamp"),
+        db.Index("ix_login_events_app_username_timestamp", "application_id", "username", "timestamp"),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -125,6 +127,41 @@ class ManagedIP(db.Model):
     reason = db.Column(db.String(500), nullable=False, default="")
     is_active = db.Column(db.Boolean, nullable=False, default=True)
     created_by = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    trusted = db.Column(db.Boolean, nullable=False, default=False)
+
+
+class OrganizationRuleSetting(db.Model):
+    __tablename__ = "organization_rule_settings"
+    __table_args__ = (db.UniqueConstraint("organization_id", "rule_key", name="uq_org_rule_setting"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    rule_key = db.Column(db.String(80), nullable=False)
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+    failed_login_threshold = db.Column(db.Integer, nullable=False)
+    window_seconds = db.Column(db.Integer, nullable=False)
+
+
+class NotificationChannel(db.Model):
+    __tablename__ = "notification_channels"
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(db.Integer, db.ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    type = db.Column(db.String(20), nullable=False)
+    target = db.Column(db.String(1000), nullable=False)
+    secret_encrypted = db.Column(db.Text, nullable=True)
+    min_severity = db.Column(db.String(20), nullable=False, default="medium")
+    enabled = db.Column(db.Boolean, nullable=False, default=True)
+
+
+class NotificationLog(db.Model):
+    __tablename__ = "notification_log"
+    id = db.Column(db.Integer, primary_key=True)
+    alert_id = db.Column(db.Integer, db.ForeignKey("alerts.id", ondelete="CASCADE"), nullable=False, index=True)
+    channel_id = db.Column(db.Integer, db.ForeignKey("notification_channels.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = db.Column(db.String(20), nullable=False)
+    http_status = db.Column(db.Integer, nullable=True)
+    error_short = db.Column(db.String(160), nullable=False, default="")
     created_at = db.Column(db.DateTime, nullable=False, default=utc_now)
 
 

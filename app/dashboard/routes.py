@@ -20,11 +20,11 @@ from app.ai.detection import detect_ml_brute_force
 from app.ai.explain import FEATURE_LABELS, cic_ids2017_status, global_shap_summary
 from app.ai.evaluate import evaluate_model
 from app.ai.features import FEATURE_NAMES, features_for_login_event
-from app.ai.predict import model_is_available, model_metadata, predict_event
+from app.ai.predict import model_artifact_is_outdated, model_is_available, model_metadata, predict_event
 from app.auth.forms import IntegrationForm, ProfileSettingsForm
-from app.detection.brute_force import RULES, detect_brute_force
+from app.detection.brute_force import RULES, detect_account_takeover, detect_brute_force
 from app.dashboard.utils import format_tr, to_tr
-from app.models import Alert, Application, LoginEvent, ManagedIP
+from app.models import Alert, Application, LoginEvent, ManagedIP, OrganizationRuleSetting, NotificationChannel
 from app.models import User
 from app.security import consume_limit, organization_admin_required
 
@@ -292,21 +292,24 @@ def add_managed_ip():
         return jsonify(error="Geçerli bir IP adresi girin."), 400
     action = data.get("action", "watch")
     reason = data.get("reason", "")
-    if action not in ("watch", "blocklist") or not isinstance(reason, str) or len(reason) > 500:
+    if action not in ("watch", "blocklist", "trusted") or not isinstance(reason, str) or len(reason) > 500:
         return jsonify(error="Geçersiz işlem veya açıklama."), 400
+    trusted = action == "trusted"
+    if trusted:
+        action = "watch"
     entry = ManagedIP.query.filter_by(organization_id=current_user.organization_id, ip_address=address).first()
     if entry is None:
         entry = ManagedIP(organization_id=current_user.organization_id, ip_address=address,
-                          action=action, reason=reason.strip(), created_by=current_user.id, is_active=True)
+                          action=action, reason=reason.strip(), created_by=current_user.id, is_active=True, trusted=trusted)
         db.session.add(entry)
     else:
-        entry.action, entry.reason, entry.is_active = action, reason.strip(), True
+        entry.action, entry.reason, entry.is_active, entry.trusted = action, reason.strip(), True, trusted
     try:
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
         return jsonify(error="IP kaydı kaydedilemedi."), 503
-    return jsonify(id=entry.id, ip_address=entry.ip_address, action=entry.action, is_active=entry.is_active), 201
+    return jsonify(id=entry.id, ip_address=entry.ip_address, action=entry.action, is_active=entry.is_active, trusted=entry.trusted), 201
 
 
 @dashboard_bp.patch("/api/ip-management/<int:entry_id>")
@@ -324,13 +327,48 @@ def update_managed_ip(entry_id):
 @dashboard_bp.get("/rules")
 @organization_admin_required
 def detection_rules():
-    return render_template("dashboard/rules.html", rules=RULES)
+    settings = {item.rule_key: item for item in OrganizationRuleSetting.query.filter_by(
+        organization_id=current_user.organization_id).all()}
+    from scripts.threshold_analysis import analyze_thresholds
+    threshold_results = analyze_thresholds(samples_per_class=80)
+    return render_template("dashboard/rules.html", rules=RULES, settings=settings,
+        threshold_results=threshold_results)
+
+
+@dashboard_bp.post("/api/rules/<rule_key>")
+@organization_admin_required
+def update_detection_rule(rule_key):
+    if rule_key not in RULES:
+        abort(404)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="JSON nesnesi gereklidir."), 400
+    if data.get("reset") is True:
+        OrganizationRuleSetting.query.filter_by(organization_id=current_user.organization_id,
+            rule_key=rule_key).delete()
+        db.session.commit()
+        return jsonify(status="reset")
+    threshold, window = data.get("failed_login_threshold"), data.get("window_seconds")
+    enabled = data.get("enabled", True)
+    if (isinstance(threshold, bool) or not isinstance(threshold, int) or not 3 <= threshold <= 1000
+        or isinstance(window, bool) or not isinstance(window, int) or not 10 <= window <= 86400
+        or not isinstance(enabled, bool)):
+        return jsonify(error="Eşik, pencere veya etkinlik değeri geçersiz."), 400
+    setting = OrganizationRuleSetting.query.filter_by(organization_id=current_user.organization_id,
+        rule_key=rule_key).first()
+    if setting is None:
+        setting = OrganizationRuleSetting(organization_id=current_user.organization_id, rule_key=rule_key)
+        db.session.add(setting)
+    setting.failed_login_threshold, setting.window_seconds, setting.enabled = threshold, window, enabled
+    db.session.commit()
+    return jsonify(status="saved")
 
 
 @dashboard_bp.get("/ai-model")
 @organization_admin_required
 def ai_model():
     available = model_is_available()
+    model_outdated = model_artifact_is_outdated()
     evaluation = None
     evaluation_error = None
     global_explanation = {"available": False, "message": "Model mevcut değil.", "features": []}
@@ -392,7 +430,7 @@ def ai_model():
                     "error": "Son giriş olayı için tahmin açıklaması hesaplanamadı.",
                 }
 
-    return render_template("dashboard/ai_model.html", model_available=available,
+    return render_template("dashboard/ai_model.html", model_available=available, model_outdated=model_outdated,
                            features=FEATURE_NAMES, feature_labels=FEATURE_LABELS,
                            evaluation=evaluation,
                            evaluation_error=evaluation_error,
@@ -443,6 +481,80 @@ def settings():
     ))
     response.headers["Cache-Control"] = "no-store"
     return response
+
+
+@dashboard_bp.get("/api/notification-channels")
+@organization_admin_required
+def list_notification_channels():
+    channels = NotificationChannel.query.filter_by(organization_id=current_user.organization_id).order_by(NotificationChannel.id).all()
+    return jsonify(channels=[{"id": item.id, "type": item.type, "target": item.target,
+        "min_severity": item.min_severity, "enabled": item.enabled,
+        "secret_masked": bool(item.secret_encrypted)} for item in channels],
+        email_configured=all(os.getenv(name) for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM")))
+
+
+@dashboard_bp.post("/api/notification-channels")
+@organization_admin_required
+def add_notification_channel():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="JSON nesnesi gereklidir."), 400
+    channel_type, target = data.get("type"), data.get("target")
+    severity = data.get("min_severity", "medium")
+    if channel_type not in ("webhook", "email") or not isinstance(target, str) or not 1 <= len(target) <= 1000 or severity not in ("low", "medium", "high", "critical"):
+        return jsonify(error="Bildirim kanalı alanları geçersiz."), 400
+    secret = None
+    encrypted = None
+    if channel_type == "webhook":
+        from app.notifications import encrypt_secret, validate_webhook_target
+        try:
+            validate_webhook_target(target)
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        secret = secrets.token_urlsafe(32)
+        encrypted = encrypt_secret(secret, current_app.config["SECRET_KEY"])
+    elif "@" not in target:
+        return jsonify(error="Geçerli bir e-posta adresi girin."), 400
+    channel = NotificationChannel(organization_id=current_user.organization_id, type=channel_type,
+        target=target, secret_encrypted=encrypted, min_severity=severity,
+        enabled=(channel_type != "email" or all(os.getenv(name) for name in ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"))))
+    db.session.add(channel)
+    db.session.commit()
+    return jsonify(id=channel.id, type=channel.type, target=channel.target,
+        secret=secret, status="created" if channel.enabled else "email_not_configured"), 201
+
+
+@dashboard_bp.patch("/api/notification-channels/<int:channel_id>")
+@organization_admin_required
+def update_notification_channel(channel_id):
+    channel = NotificationChannel.query.filter_by(id=channel_id, organization_id=current_user.organization_id).first_or_404()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("enabled") not in (True, False):
+        return jsonify(error="enabled boolean olmalıdır."), 400
+    channel.enabled = data["enabled"]
+    db.session.commit()
+    return jsonify(id=channel.id, enabled=channel.enabled)
+
+
+@dashboard_bp.delete("/api/notification-channels/<int:channel_id>")
+@organization_admin_required
+def delete_notification_channel(channel_id):
+    channel = NotificationChannel.query.filter_by(id=channel_id, organization_id=current_user.organization_id).first_or_404()
+    db.session.delete(channel)
+    db.session.commit()
+    return jsonify(status="deleted")
+
+
+@dashboard_bp.post("/api/notification-channels/<int:channel_id>/test")
+@organization_admin_required
+def test_notification_channel(channel_id):
+    channel = NotificationChannel.query.filter_by(id=channel_id,
+        organization_id=current_user.organization_id).first_or_404()
+    if not channel.enabled:
+        return jsonify(error="Önce bildirim kanalını etkinleştirin."), 400
+    from app.notifications import send_test_async
+    send_test_async(current_app._get_current_object(), channel.id)
+    return jsonify(status="queued")
 
 
 @dashboard_bp.route("/integrations", methods=["GET", "POST"])
@@ -630,9 +742,29 @@ def receive_login_event():
             return jsonify(error="Geçersiz veya iptal edilmiş API anahtarı."), 401
         db.session.add(event)
         db.session.flush()
-        detect_brute_force(event)
-        detect_ml_brute_force(event)
+        from app.notifications import enqueue_alert
+        before_alerts = {alert.id: alert.severity for alert in Alert.query.filter_by(
+            organization_id=application.organization_id, application_id=application_id,
+            status="open").all()}
+        changed_alerts = []
+        for detector in (detect_brute_force, detect_account_takeover, detect_ml_brute_force):
+            try:
+                with db.session.begin_nested():
+                    detected = detector(event)
+                    if detected is not None:
+                        changed_alerts.append(detected)
+            except Exception as error:
+                current_app.logger.error("Login event detector failed (%s).", type(error).__name__)
         db.session.commit()
+        severity_rank = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+        for alert_id in {alert.id for alert in changed_alerts if alert.id is not None}:
+            alert = db.session.get(Alert, alert_id)
+            previous = before_alerts.get(alert_id)
+            if alert and (previous is None or severity_rank.get(alert.severity, 0) > severity_rank.get(previous, 0)):
+                try:
+                    enqueue_alert(current_app._get_current_object(), alert_id)
+                except Exception as error:
+                    current_app.logger.error("Notification enqueue failed (%s).", type(error).__name__)
     except IntegrityError:
         db.session.rollback()
         existing = LoginEvent.query.filter_by(application_id=application_id, event_id=event_id).first() if event_id else None
@@ -647,3 +779,34 @@ def receive_login_event():
         db.session.rollback()
         return jsonify(error="Olay kaydedilirken bir hata oluştu."), 500
     return jsonify({"id": event.id, "status": "recorded"}), 201
+
+
+@dashboard_bp.get("/api/v1/blocklist")
+@csrf.exempt
+def recommended_blocklist():
+    authorization = request.headers.get("Authorization", "")
+    if not authorization.startswith("Bearer "):
+        return jsonify(error="Geçersiz veya eksik Bearer API anahtarı."), 401
+    raw_key = authorization[7:].strip()
+    if not raw_key or len(raw_key) > 256:
+        return jsonify(error="Geçersiz API anahtarı."), 401
+    application = Application.query.filter_by(api_key_hash=hash_api_key(raw_key), is_active=True).first()
+    if application is None:
+        return jsonify(error="Geçersiz veya iptal edilmiş API anahtarı."), 401
+    retry = consume_limit("blocklist", application.id, 60, 60)
+    if retry is not None:
+        return jsonify(error="İstek sınırı aşıldı."), 429, {"Retry-After": str(retry)}
+    now = utc_now()
+    items = {}
+    for record in ManagedIP.query.filter_by(organization_id=application.organization_id,
+            action="blocklist", is_active=True).all():
+        items[record.ip_address] = {"ip_address": record.ip_address,
+            "reason": record.reason or "Şirket IP kayıt listesi", "timestamp": record.created_at.isoformat() + "Z"}
+    recent = Alert.query.filter_by(organization_id=application.organization_id,
+        severity="critical").filter(Alert.last_event_at >= now - timedelta(hours=1),
+        Alert.source_ip.isnot(None)).all()
+    for alert in recent:
+        items.setdefault(alert.source_ip, {"ip_address": alert.source_ip,
+            "reason": f"Kritik alarm: {alert.title}", "timestamp": alert.last_event_at.isoformat() + "Z"})
+    return jsonify(items=list(items.values()), generated_at=now.isoformat() + "Z",
+        notice="AuthShield engellemeyi kendisi uygulamaz, öneri sunar.")

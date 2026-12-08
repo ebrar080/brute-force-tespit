@@ -18,7 +18,7 @@ def test_nine_failed_logins_do_not_create_an_alert(client, app):
         assert response.status_code == 201
 
     with app.app_context():
-        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+        assert Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").count() == 1
 
 
 def test_tenth_failed_login_creates_alert_with_event_count_ten(client, app):
@@ -47,7 +47,7 @@ def test_successful_logins_do_not_contribute_to_failure_threshold(client, app):
         assert event(client, api_key, success=True, event_id=f"success-{index}").status_code == 201
 
     with app.app_context():
-        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+        assert Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").count() == 1
 
     assert event(client, api_key, success=False, event_id="failed-9").status_code == 201
     with app.app_context():
@@ -64,9 +64,46 @@ def test_continuing_attack_updates_one_open_alert(client, app):
         assert event(client, api_key, success=False, event_id=f"failed-{index}").status_code == 201
 
     with app.app_context():
-        rule_alerts = Alert.query.filter(Alert.rule_key != "ml_random_forest").all()
+        rule_alerts = Alert.query.filter(Alert.rule_key != "ml_random_forest", Alert.status == "open").all()
         assert len(rule_alerts) == 2
         assert Alert.query.filter_by(rule_key="failed_login_burst").one().event_count == 12
+
+
+def test_tiered_ip_alerts_keep_only_strongest_open_alert(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Tiered warning site")
+    for index in range(25):
+        assert event(client, api_key, success=False, event_id=f"tier-{index}").status_code == 201
+    with app.app_context():
+        tier_alerts = Alert.query.filter(Alert.rule_key.in_(("failed_login_early_warning", "failed_login_burst", "failed_login_flood"))).all()
+        open_tiers = [alert for alert in tier_alerts if alert.status == "open"]
+        assert len(open_tiers) == 1
+        assert open_tiers[0].rule_key == "failed_login_flood"
+
+
+def test_failed_logins_followed_by_success_create_critical_takeover_alert(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "Takeover site")
+    for index in range(10):
+        event(client, api_key, username="target", success=False, event_id=f"takeover-{index}")
+    assert event(client, api_key, username="target", success=True, event_id="takeover-success").status_code == 201
+    with app.app_context():
+        alert = Alert.query.filter_by(rule_key="failed_then_success").one()
+        assert alert.severity == "critical"
+        assert "target" in alert.description
+
+
+def test_nine_recent_failures_followed_by_success_do_not_raise_takeover(client, app):
+    register(client)
+    login(client)
+    _, api_key = integrate(client, "No takeover threshold site")
+    for index in range(9):
+        event(client, api_key, username="target", success=False, event_id=f"below-takeover-{index}")
+    event(client, api_key, username="target", success=True, event_id="below-takeover-success")
+    with app.app_context():
+        assert Alert.query.filter_by(rule_key="failed_then_success").count() == 0
 
 
 def test_events_from_different_companies_do_not_share_threshold(app):
@@ -83,7 +120,7 @@ def test_events_from_different_companies_do_not_share_threshold(app):
     assert event(second, second_key, success=False, event_id="second-0").status_code == 201
 
     with app.app_context():
-        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+        assert Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").count() == 1
 
     assert event(first, first_key, success=False, event_id="first-9").status_code == 201
     with app.app_context():
@@ -91,10 +128,10 @@ def test_events_from_different_companies_do_not_share_threshold(app):
         second_org = Organization.query.filter_by(name="Second company").one()
         first_alerts = Alert.query.filter_by(organization_id=first_org.id).all()
         second_alerts = Alert.query.filter_by(organization_id=second_org.id).all()
-        first_rule_alerts = [alert for alert in first_alerts if alert.rule_key != "ml_random_forest"]
+        first_rule_alerts = [alert for alert in first_alerts if alert.rule_key != "ml_random_forest" and alert.status == "open"]
         assert len(first_rule_alerts) == 2
         assert {alert.event_count for alert in first_rule_alerts} == {10}
-        assert [alert for alert in second_alerts if alert.rule_key != "ml_random_forest"] == []
+        assert [alert for alert in second_alerts if alert.rule_key != "ml_random_forest" and alert.status == "open"] == []
 
 
 def test_events_from_different_apps_in_one_company_do_not_share_threshold(client, app):
@@ -108,7 +145,7 @@ def test_events_from_different_apps_in_one_company_do_not_share_threshold(client
     assert event(client, second_key, success=False, event_id="second-0").status_code == 201
 
     with app.app_context():
-        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+        assert Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").count() == 1
 
     assert event(client, first_key, success=False, event_id="first-9").status_code == 201
     with app.app_context():
@@ -116,10 +153,10 @@ def test_events_from_different_apps_in_one_company_do_not_share_threshold(client
         second_app = Application.query.filter_by(name="Second app").one()
         first_alerts = Alert.query.filter_by(application_id=first_app.id).all()
         second_alerts = Alert.query.filter_by(application_id=second_app.id).all()
-        first_rule_alerts = [alert for alert in first_alerts if alert.rule_key != "ml_random_forest"]
+        first_rule_alerts = [alert for alert in first_alerts if alert.rule_key != "ml_random_forest" and alert.status == "open"]
         assert len(first_rule_alerts) == 2
         assert {alert.event_count for alert in first_rule_alerts} == {10}
-        assert [alert for alert in second_alerts if alert.rule_key != "ml_random_forest"] == []
+        assert [alert for alert in second_alerts if alert.rule_key != "ml_random_forest" and alert.status == "open"] == []
 
 
 def test_many_usernames_from_same_ip_trigger_the_user_spray_rule(client, app):
@@ -135,7 +172,7 @@ def test_many_usernames_from_same_ip_trigger_the_user_spray_rule(client, app):
         assert response.status_code == 201
 
     with app.app_context():
-        rule_keys = {alert.rule_key for alert in Alert.query.filter(Alert.rule_key != "ml_random_forest").all()}
+        rule_keys = {alert.rule_key for alert in Alert.query.filter(Alert.rule_key != "ml_random_forest", Alert.status == "open").all()}
         assert rule_keys == {"failed_login_burst", "failed_login_user_spray"}
         spray_alert = Alert.query.filter_by(rule_key="failed_login_user_spray").one()
         assert spray_alert.event_count == 10
@@ -164,7 +201,7 @@ def test_duplicate_event_id_does_not_create_a_second_event_or_alert(client, app)
 
     with app.app_context():
         assert LoginEvent.query.count() == 10
-        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 2
+        assert Alert.query.filter(Alert.rule_key != "ml_random_forest", Alert.status == "open").count() == 2
         assert Alert.query.filter_by(rule_key="failed_login_burst").one().event_count == 10
 
 
@@ -215,4 +252,4 @@ def test_commit_error_rolls_back_event_and_alert_together(client, app, monkeypat
     assert failed_commit.status_code == 500
     with app.app_context():
         assert LoginEvent.query.count() == 9
-        assert Alert.query.filter(Alert.rule_key != "ml_random_forest").count() == 0
+        assert Alert.query.filter_by(rule_key="failed_login_early_warning", status="open").count() == 1

@@ -13,6 +13,10 @@ FEATURE_LABELS = {
     "failure_ratio": "Başarısızlık oranı",
     "attempts_per_minute": "Dakikadaki deneme sayısı",
     "unique_username_count": "Farklı kullanıcı adı sayısı",
+    "avg_gap_seconds": "Denemeler arası ortalama süre (sn)",
+    "failed_last_5min": "Son 5 dakikadaki başarısız girişler",
+    "is_new_ip": "Son 24 saatte yeni IP",
+    "failure_trend": "Başarısız giriş eğilimi",
 }
 
 _BACKGROUND_SEED = 731

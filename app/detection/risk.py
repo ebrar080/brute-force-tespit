@@ -1,9 +1,16 @@
 """Explainable alert triage scoring, distinct from classifier probability."""
 
 RULE_BASE_SCORES = {
+    "failed_then_success": 90,
     "failed_login_burst": 55,
     "failed_login_user_spray": 65,
     "failed_login_username_burst": 60,
+    # Longer windows prioritize recall while avoiding critical severity.
+    "failed_login_slow_15m": 50,
+    "failed_login_slow_1h": 55,
+    "failed_login_early_warning": 35,
+    "failed_login_flood": 85,
+    "known_bad_ip": 10,
     "ml_random_forest": 35,
 }
 

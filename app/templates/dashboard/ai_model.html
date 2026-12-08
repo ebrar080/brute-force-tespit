@@ -3,6 +3,7 @@
 {% block body %}
 <div class="app-shell">{% include '_sidebar.html' %}<main class="main-content"><header class="topbar"><button class="menu-button" id="menuButton" aria-label="Menüyü aç">☰</button><div><div class="eyebrow">MODEL DURUMU</div><h1>Yapay Zekâ Analizi</h1></div><div class="profile"><strong>{{ current_user.full_name }}</strong>{% include '_logout.html' %}</div></header>
 <section class="page-body">
+  {% if model_outdated %}<article class="card"><p role="alert">Bu model eski sürüm; yeni özelliklerle yeniden eğitin.</p></article>{% endif %}
   <article class="card settings-section">
     <div class="card-heading"><div><span>RANDOM FOREST</span><h2>{{ 'Model yüklendi' if model_available else 'Eğitilmiş model bulunamadı' }}</h2></div><span class="badge {{ 'success' if model_available else 'badge-warning' }}">{{ 'Hazır' if model_available else 'İsteğe bağlı' }}</span></div>
     <p>Model, giriş olaylarından çıkarılan özelliklerle normal veya brute-force davranışı tahmin eder. Bu tahmin kural tabanlı tespitten ayrı tutulur.</p>
@@ -58,8 +59,11 @@
   <article class="card settings-section">
     <h2>Model değerlendirmesi</h2>
     {% if evaluation %}
-      <p>Gerçek model çıktısı, ayrı etiketli sentetik test kümesinde hesaplanır. Bu sonuçlar üretim veya gerçek müşteri trafiği başarımı değildir. Örnek sayısı: {{ evaluation.samples }}.</p>
+      <p>veri kaynağı: sentetik, gerçek veriyle doğrulanmadı. Bu sonuçlar üretim veya gerçek müşteri trafiği başarımı değildir. Örnek sayısı: {{ evaluation.samples }}.</p>
       <div class="system-info-grid"><div><span>Accuracy</span><strong>{{ '%.4f'|format(evaluation.accuracy) }}</strong></div><div><span>Precision</span><strong>{{ '%.4f'|format(evaluation.precision) }}</strong></div><div><span>Recall</span><strong>{{ '%.4f'|format(evaluation.recall) }}</strong></div><div><span>F1-score</span><strong>{{ '%.4f'|format(evaluation.f1) }}</strong></div></div>
+      {% if evaluation.baseline %}<p>veri kaynağı: sentetik, gerçek veriyle doğrulanmadı. Karşılaştırma baseline'ı: yalnızca başarısız giriş ≥ 10.</p><div class="system-info-grid"><div><span>Baseline accuracy</span><strong>{{ '%.4f'|format(evaluation.baseline.accuracy) }}</strong></div><div><span>Baseline precision</span><strong>{{ '%.4f'|format(evaluation.baseline.precision) }}</strong></div><div><span>Baseline recall</span><strong>{{ '%.4f'|format(evaluation.baseline.recall) }}</strong></div><div><span>Baseline F1</span><strong>{{ '%.4f'|format(evaluation.baseline.f1) }}</strong></div></div>{% endif %}
+      {% if evaluation.baseline_warning %}<p class="field-error">Uyarı: model baseline'ı geçemedi veya F1 farkı %2'den az.</p>{% endif %}
+      <p>veri kaynağı: sentetik, gerçek veriyle doğrulanmadı. 5 katlı doğrulama F1: {{ '%.4f'|format(evaluation.cross_validation_f1_mean) }} ± {{ '%.4f'|format(evaluation.cross_validation_f1_std) }}.</p>
       <h3>Confusion matrix</h3><p class="muted">Satırlar gerçek sınıf, sütunlar model tahminidir; sıra: normal, brute-force.</p>
       <div class="table-wrap"><table><thead><tr><th>Gerçek / Tahmin</th><th>Normal</th><th>Brute-force</th></tr></thead><tbody><tr><th>Normal</th><td>{{ evaluation.confusion_matrix[0][0] }}</td><td>{{ evaluation.confusion_matrix[0][1] }}</td></tr><tr><th>Brute-force</th><td>{{ evaluation.confusion_matrix[1][0] }}</td><td>{{ evaluation.confusion_matrix[1][1] }}</td></tr></tbody></table></div>
     {% elif evaluation_error %}<p role="status">{{ evaluation_error }}</p>

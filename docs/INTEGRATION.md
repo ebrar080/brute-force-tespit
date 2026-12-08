@@ -100,6 +100,26 @@ result, retry_after = send_event(payload)
 
 ## Yanıtlar
 
+## Önerilen engel listesi
+
+AuthShield engellemeyi kendisi uygulamaz, öneri sunar. Şirket sitesi uygulama API anahtarıyla `GET /api/v1/blocklist` çağırarak etkin IP kayıtlarını ve son bir saatte kritik alarm üreten kaynak IP'leri alabilir. Listeyi kendi güvenlik politikanıza göre doğrulayıp uygulayın.
+
+```python
+import os
+import requests
+
+response = requests.get(
+    os.environ["AUTHSHIELD_BASE_URL"].rstrip("/") + "/api/v1/blocklist",
+    headers={"Authorization": "Bearer " + os.environ["AUTHSHIELD_API_KEY"]},
+    timeout=(2, 4),
+)
+response.raise_for_status()
+for item in response.json()["items"]:
+    print(item["ip_address"], item["reason"], item["timestamp"])
+```
+
+Bu API yalnızca öneri döndürür; engelleme şirket sitesinin sorumluluğundadır.
+
 | HTTP | Anlamı |
 |---|---|
 | `201` | Olay kaydedildi. Gövde `{"id": 123, "status": "recorded"}`. |
