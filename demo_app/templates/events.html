@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Demo olay kayıtları</title>
+<style>
+body{font:15px Segoe UI,Arial,sans-serif;background:#071326;color:#e6edf7;margin:0;padding:28px}main{max-width:1200px;margin:auto}a{color:#80b9ff}header{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:20px}.table-wrap{overflow:auto;background:#0d223d;border:1px solid #17416d;border-radius:9px}table{border-collapse:collapse;width:100%;min-width:900px}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #173653;font-size:13px}th{color:#91b9e5}.ok{color:#00d98b}.fail{color:#ff6475}small{color:#91a4bf}
+</style></head>
+<body><main>
+  <header><h1>Yerel demo kayıtları</h1><a href="{{ url_for('index') }}">Giriş ekranı</a><a href="{{ url_for('brute_force_tool') }}">Kontrollü deneme aracı</a><a href="{{ url_for('events_csv') }}">CSV indir</a></header>
+  <p><small>Parola değerleri kaydedilmez. Son 200 kayıt listelenir; CSV dışa aktarımı tüm kayıtları içerir.</small></p>
+  <div class="table-wrap"><table><thead><tr><th>Zaman (UTC)</th><th>IP</th><th>Uygulama</th><th>Kullanıcı</th><th>Giriş sonucu</th><th>Saldırı etiketi</th><th>Kaynak</th><th>SOC iletimi</th></tr></thead><tbody>
+  {% for event in events %}<tr><td>{{ event.timestamp_utc }}</td><td>{{ event.ip_address }}</td><td>{{ event.application }}</td><td>{{ event.username }}</td><td class="{{ 'ok' if event.success else 'fail' }}">{{ 'Başarılı' if event.success else 'Başarısız' }}</td><td>{{ event.attack_label }}</td><td>{{ event.source }}</td><td>{{ 'İletildi' if event.authshield_delivered else 'İletilmedi' }}</td></tr>{% else %}<tr><td colspan="8">Henüz kayıt yok.</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<p>{% for category, message in messages %}{{ message }}{% endfor %}</p>{% endif %}{% endwith %}
+</main></body></html>

@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="tr">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Kontrollü brute-force denemesi</title>
+<style>body{font:15px Segoe UI,Arial,sans-serif;background:#071326;color:#e6edf7;margin:0;padding:24px}main{max-width:560px;margin:5vh auto;padding:28px;background:#0d223d;border:1px solid #17416d;border-radius:12px}label{display:block;margin:16px 0 6px}input{width:100%;height:40px;padding:8px;color:#e6edf7;background:#08182e;border:1px solid #21476d;border-radius:6px}button{margin-top:18px;padding:12px 18px;background:#087bff;color:white;border:0;border-radius:6px;font-weight:bold;cursor:pointer}a{color:#80b9ff}.note{color:#91a4bf;line-height:1.5}</style></head>
+<body><main><h1>Kontrollü brute-force aracı</h1>
+<p class="note">Araç yalnızca bu yerel demo hesabına en fazla {{ max_attempts }} başarısız deneme kaydeder. Hedef adres veya parola listesi kabul etmez; parola değerleri saklanmaz.</p>
+{% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<p>{% for category, message in messages %}{{ message }}{% endfor %}</p>{% endif %}{% endwith %}
+<form method="post" action="{{ url_for('brute_force_tool') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label for="username">Denenecek kullanıcı adı</label><input id="username" name="username" maxlength="80" required>
+<label for="count">Deneme sayısı (1–{{ max_attempts }})</label><input id="count" name="count" type="number" min="1" max="{{ max_attempts }}" value="10" required>
+<button type="submit">Yerel denemeleri oluştur</button></form><p><a href="{{ url_for('index') }}">Giriş ekranına dön</a> · <a href="{{ url_for('events') }}">Kayıtları görüntüle</a></p></main></body></html>
